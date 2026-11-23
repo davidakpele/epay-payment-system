@@ -231,6 +231,10 @@ kubectl rollout restart deployment/epay-server -n epay
 ---
 ```Build app
 .\k8s\deploy.ps1
+
+Or
+
+.\k8s\deploy.ps1 -SkipBuild -SkipCluster
 ```
 ```Activate Kubt
 kubectl -n kube-system port-forward svc/headlamp 8001:80
