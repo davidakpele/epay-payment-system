@@ -1,0 +1,26 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "version": 2,
+  "buildCommand": "npm run build",
+  "installCommand": "npm install",
+  "functions": {
+    "api/index.ts": {
+      "maxDuration": 60
+    }
+  },
+  "rewrites": [{ "source": "/((?!api/cron).*)", "destination": "/api" }],
+  "crons": [
+    {
+      "path": "/api/cron/liquidity-sync",
+      "schedule": "*/30 * * * *"
+    },
+    {
+      "path": "/api/cron/webhook-retry",
+      "schedule": "* * * * *"
+    },
+    {
+      "path": "/api/cron/maintenance-batch",
+      "schedule": "30 0 1 * *"
+    }
+  ]
+}

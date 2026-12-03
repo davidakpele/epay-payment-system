@@ -1,0 +1,1050 @@
+// ePay Prisma schema - maps 1:1 onto the Flyway V1__initial_schema.sql
+// used by the Java backend. Point DATABASE_URL at Supabase, run the SQL in
+// prisma/init.sql (copy of the Flyway migration) once, then `npx prisma db pull`
+// to verify, or just use this schema directly with `prisma generate`.
+// NOTE: schema is "introspected-style" - do NOT run `prisma migrate dev`
+// against a database that the Java backend also manages via Flyway.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+  runtime  = "nodejs"
+  moduleFormat = "cjs"
+  generatedFileExtension = "ts"
+}
+
+datasource db {
+  provider  = "postgresql"
+}
+
+// -------------------------------------------------------------
+// AUTH / USER
+// -------------------------------------------------------------
+
+model User {
+  id                   BigInt   @id @default(autoincrement())
+  userUuid             String?  @map("user_uuid") @db.Uuid
+  email                String   @unique
+  password             String
+  username             String   @unique
+  role                 String
+  accountType          String   @map("account_type")
+  kycTier              String   @map("kyc_tier")
+  kycStatus            String   @map("kyc_status")
+  enabled              Boolean  @default(false)
+  emailVerified        Boolean  @default(false) @map("email_verified")
+  phoneVerified        Boolean  @default(false) @map("phone_verified")
+  twoFactorEnabled     Boolean  @default(false) @map("two_factor_enabled")
+  accountLocked        Boolean  @default(false) @map("account_locked")
+  accountLockedAt      DateTime? @map("account_locked_at") @db.Timestamp(6)
+  accountLockedReason  String?  @map("account_locked_reason")
+  failedLoginAttempts  Int      @default(0) @map("failed_login_attempts")
+  lastLoginAt          DateTime? @map("last_login_at") @db.Timestamp(6)
+  createdAt            DateTime @default(now()) @map("created_at") @db.Timestamp(6)
+  updatedAt            DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamp(6)
+  version              BigInt?
+
+  record               UserRecord?
+  wallet               Wallet?
+  settings             UserAccountSettings?
+  tracers              UserTracer[]
+  attempts             UserAttempt[]
+  kycVerifications     KycVerification[]
+  apps                 DeveloperApp[]
+
+  @@map("users")
+}
+
+model UserRecord {
+  id              BigInt   @id @default(autoincrement())
+  userId          BigInt   @unique @map("user_id")
+  user            User     @relation(fields: [userId], references: [id])
+  firstName       String   @map("first_name")
+  lastName        String   @map("last_name")
+  phoneNumber     String?  @map("phone_number")
+  gender          String?
+  countryCode     String?  @map("country_code") @db.VarChar(3)
+  country         String?
+  city            String?
+  state           String?
+  dateOfBirth     DateTime? @map("date_of_birth") @db.Date
+  address         String?  @db.VarChar(500)
+  referralCode    String?  @map("referral_code")
+  referredByCode  String?  @map("referred_by_code")
+  totalReferrals  Int      @default(0) @map("total_referrals")
+  profilePhotoUrl String?  @map("profile_photo_url") @db.VarChar(1000)
+  profileComplete Boolean  @default(false) @map("profile_complete")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamp(6)
+  updatedAt       DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamp(6)
+
+  @@map("user_records")
+}
+
+model UserTracer {
+  id                 BigInt   @id @default(autoincrement())
+  userId             BigInt?  @map("user_id")
+  user               User?    @relation(fields: [userId], references: [id])
+  attemptType        String   @map("attempt_type")
+  ipAddress          String?  @map("ip_address")
+  deviceFingerprint  String?  @map("device_fingerprint")
+  userAgent          String?  @map("user_agent") @db.VarChar(500)
+  location           String?
+  countryCode        String?  @map("country_code")
+  success            Boolean  @default(false)
+  sessionId          String?  @map("session_id")
+  failureReason      String?  @map("failure_reason")
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamp(6)
+  expiresAt          DateTime? @map("expires_at") @db.Timestamp(6)
+  active             Boolean  @default(false)
+
+  @@index([userId])
+  @@map("user_tracer")
+}
+
+model UserAttempt {
+  id          BigInt    @id @default(autoincrement())
+  userId      BigInt?   @map("user_id")
+  user        User?     @relation(fields: [userId], references: [id])
+  attemptType String?   @map("attempt_type")
+  timestamp   DateTime? @db.Timestamp(6)
+  counter     Int?
+  success     Boolean?
+  createdOn   DateTime?  @default(now()) @map("created_on") @db.Timestamp(6)
+  updatedOn   DateTime?  @default(now()) @map("updated_on") @db.Timestamp(6)
+
+  @@map("user_attempt")
+}
+
+model UserAccountSettings {
+  id                      BigInt  @id @default(autoincrement())
+  userId                  BigInt? @unique @map("user_id")
+  user                    User?   @relation(fields: [userId], references: [id])
+  isBiometric             Boolean @default(false) @map("is_biometric")
+  sessionTimeout          String? @map("session_timeout")
+  isEmailAlert            Boolean @default(false) @map("is_email_alert")
+  isTransactionAlert      Boolean @default(false) @map("is_transaction_alert")
+  isLoginAlert            Boolean @default(false) @map("is_login_alert")
+  isReceiveMarketingNews  Boolean @default(false) @map("is_receive_marketing_news")
+  isReceiveSmsMessage     Boolean @default(false) @map("is_receive_sms_message")
+  preferredLanguage       String? @map("preferred_language")
+  timeZone                String? @map("time_zone")
+
+  @@map("user_account_settings")
+}
+
+model UserAccountCaseReport {
+  id        BigInt   @id @default(autoincrement())
+  username  String?
+  userId    BigInt?  @map("user_id")
+  email     String?
+  reasons   String?
+  action    String?  @db.VarChar(50)
+  createdOn DateTime? @map("created_on") @db.Timestamp(6)
+
+  @@map("user_account_cases_report")
+}
+
+model KycVerification {
+  id                 BigInt    @id @default(autoincrement())
+  userId             BigInt    @map("user_id")
+  user               User      @relation(fields: [userId], references: [id])
+  tier               String
+  status            String
+  submittedByUserId BigInt?   @map("submitted_by_user_id")
+  submittedAt       DateTime? @map("submitted_at") @db.Timestamp(6)
+  reviewedByUserId  BigInt?   @map("reviewed_by_user_id")
+  reviewedAt        DateTime? @map("reviewed_at") @db.Timestamp(6)
+  rejectionReason   String?   @map("rejection_reason")
+  internalNote      String?   @map("internal_note")
+  expiresAt         DateTime? @map("expires_at") @db.Timestamp(6)
+  attemptCount      Int?      @map("attempt_count")
+  createdAt         DateTime? @map("created_at") @db.Timestamp(6)
+  updatedAt         DateTime? @map("updated_at") @db.Timestamp(6)
+  version           BigInt?
+
+  @@index([userId])
+  @@index([status])
+  @@map("kyc_verifications")
+}
+
+model KycDocument {
+  id                BigInt    @id @default(autoincrement())
+  userId            BigInt    @map("user_id")
+  documentType      String    @map("document_type") @db.VarChar(50)
+  status            String
+  storageReference  String    @map("storage_reference") @db.VarChar(255)
+  fileHash          String?   @map("file_hash")
+  documentNumber    String?   @map("document_number")
+  expiryDate        DateTime? @map("expiry_date") @db.Date
+  issuingCountry    String?   @map("issuing_country")
+  reviewedByUserId  BigInt?   @map("reviewed_by_user_id")
+  reviewedAt        DateTime? @map("reviewed_at") @db.Timestamp(6)
+  rejectionReason   String?   @map("rejection_reason")
+  uploadedAt        DateTime? @map("uploaded_at") @db.Timestamp(6)
+  updatedAt         DateTime? @map("updated_at") @db.Timestamp(6)
+  version           BigInt?
+
+  @@index([userId])
+  @@index([documentType, status])
+  @@map("kyc_documents")
+}
+
+model NextOfKin {
+  id           BigInt   @id @default(autoincrement())
+  userId       BigInt   @map("user_id")
+  firstName    String   @map("first_name")
+  lastName     String   @map("last_name")
+  relationship String
+  phone        String
+  email        String?
+  address      String?  @db.VarChar(255)
+  createdAt    DateTime? @map("created_at") @db.Timestamp(6)
+  updatedAt    DateTime? @map("updated_at") @db.Timestamp(6)
+
+  @@map("next_of_kin")
+}
+
+model PasswordResetToken {
+  id              BigInt    @id @default(autoincrement())
+  userId          BigInt    @map("user_id")
+  tokenHash       String    @unique @map("token_hash")
+  expiresAt       DateTime  @map("expires_at") @db.Timestamp(6)
+  usedAt          DateTime? @map("used_at") @db.Timestamp(6)
+  isUsed          Boolean   @default(false) @map("is_used")
+  requestedFromIp String?   @map("requested_from_ip")
+  createdAt       DateTime? @map("created_at") @db.Timestamp(6)
+
+  @@index([userId])
+  @@map("password_reset_tokens")
+}
+
+model VerificationToken {
+  id             BigInt    @id @default(autoincrement())
+  userId         BigInt?   @map("user_id")
+  token          String?
+  expirationTime DateTime? @map("expiration_time") @db.Timestamp(6)
+
+  @@map("verification_token")
+}
+
+model TwoFactorAuthentication {
+  id             BigInt    @id @default(autoincrement())
+  otp            String?
+  userId         BigInt?   @map("user_id")
+  token          String?
+  expirationTime DateTime? @map("expiration_time") @db.Timestamp(6)
+
+  @@map("two_factor_authentication")
+}
+
+model AuthorizeUserVerification {
+  id        BigInt   @id @default(autoincrement())
+  userId    BigInt?  @map("user_id")
+  createdOn DateTime? @default(now()) @map("created_on") @db.Timestamp(6)
+  updatedOn DateTime? @default(now()) @map("updated_on") @db.Timestamp(6)
+
+  @@map("authorize_user_verification")
+}
+
+// -------------------------------------------------------------
+// WALLET
+// -------------------------------------------------------------
+
+model SupportedCurrency {
+  id              BigInt   @id @default(autoincrement())
+  code            String   @unique
+  name            String
+  symbol          String   @db.VarChar(10)
+  exchangeRate    Decimal  @map("exchange_rate") @db.Decimal(20, 8)
+  decimalPlaces   Int      @default(2) @map("decimal_places")
+  minDeposit      Decimal? @map("min_deposit") @db.Decimal(20, 8)
+  minWithdrawal   Decimal? @map("min_withdrawal") @db.Decimal(20, 8)
+  active          Boolean  @default(true)
+  defaultEligible Boolean  @default(false) @map("default_eligible")
+  countryCode     String?  @map("country_code") @db.VarChar(3)
+  createdAt       DateTime? @map("created_at") @db.Timestamp(6)
+  updatedAt       DateTime? @map("updated_at") @db.Timestamp(6)
+  lastUpdatedBy   BigInt?  @map("last_updated_by")
+  version         BigInt?
+
+  balances        CurrencyBalance[]
+
+  @@map("supported_currencies")
+}
+
+model Wallet {
+  id        BigInt   @id @default(autoincrement())
+  userId    BigInt   @unique @map("user_id")
+  user      User     @relation(fields: [userId], references: [id])
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamp(6)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamp(6)
+  version   BigInt?
+
+  balances  CurrencyBalance[]
+  settings  WalletSettings?
+
+  @@map("wallets")
+}
+
+model CurrencyBalance {
+  id             BigInt   @id @default(autoincrement())
+  walletId       BigInt   @map("wallet_id")
+  wallet         Wallet   @relation(fields: [walletId], references: [id])
+  currencyCode   String   @map("currency_code") @db.VarChar(10)
+  currency       SupportedCurrency? @relation(fields: [currencyCode], references: [code])
+  currencySymbol String   @map("currency_symbol") @db.VarChar(10)
+  balance        Decimal  @default(0) @db.Decimal(20, 8)
+  isDefault      Boolean  @default(false) @map("is_default")
+
+  @@unique([walletId, currencyCode])
+  @@map("wallet_balances")
+}
+
+model WalletSettings {
+  id        BigInt  @id @default(autoincrement())
+  walletId BigInt  @unique @map("wallet_id")
+  wallet   Wallet  @relation(fields: [walletId], references: [id])
+  password String?
+  isSecure Boolean @default(false) @map("is_secure")
+
+  @@map("wallet_settings")
+}
+
+// -------------------------------------------------------------
+// BENEFICIARY / BANK / BLACKLIST
+// -------------------------------------------------------------
+
+model Beneficiary {
+  id                BigInt   @id @default(autoincrement())
+  userId            BigInt   @map("user_id")
+  beneficiaryType   String   @map("beneficiary_type") @db.VarChar(10)
+  beneficiaryName   String   @map("beneficiary_name") @db.VarChar(150)
+  currency          String   @default("NGN") @db.VarChar(10)
+  accountNumber     String?  @map("account_number") @db.VarChar(20)
+  accountName       String?  @map("account_name") @db.VarChar(150)
+  bankCode          String?  @map("bank_code") @db.VarChar(20)
+  bankName          String?  @map("bank_name") @db.VarChar(150)
+  recipientUsername String?  @map("recipient_username") @db.VarChar(100)
+  isActive          Boolean  @default(true) @map("is_active")
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamp(6)
+  updatedAt         DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamp(6)
+
+  @@index([userId])
+  @@map("beneficiaries")
+}
+
+model UserBankList {
+  id                 BigInt    @id @default(autoincrement())
+  bankCode           String?   @map("bank_code")
+  bankName           String?   @map("bank_name")
+  accountHolderName  String?   @map("account_holder_name")
+  accountNumber      String    @unique @map("account_number")
+  userId             BigInt    @map("user_id")
+  createdOn          DateTime? @map("created_on") @db.Timestamp(6)
+  updatedOn          DateTime? @map("updated_on") @db.Timestamp(6)
+
+  @@map("user_bank_lists")
+}
+
+model BlacklistEntry {
+  id        BigInt    @id @default(autoincrement())
+  type      String    @db.VarChar(30)
+  value     String    @db.VarChar(255)
+  userId    BigInt?   @map("user_id")
+  walletId  BigInt?   @map("wallet_id")
+  active    Boolean   @default(true)
+  reason    String?   @db.VarChar(500)
+  addedBy   String?   @map("added_by")
+  expiresAt DateTime? @map("expires_at") @db.Timestamp(6)
+  createdAt DateTime? @map("created_at") @db.Timestamp(6)
+
+  @@index([type, value])
+  @@map("blacklist_entries")
+}
+
+// -------------------------------------------------------------
+// DEVELOPER PORTAL
+// -------------------------------------------------------------
+
+model DeveloperApp {
+  id               BigInt    @id @default(autoincrement())
+  ownerUserId      BigInt    @map("owner_user_id")
+  owner            User      @relation(fields: [ownerUserId], references: [id])
+  appName          String    @map("app_name") @db.VarChar(100)
+  description      String?   @db.VarChar(500)
+  websiteUrl       String?   @map("website_url") @db.VarChar(300)
+  mode             String    @default("TEST") @db.VarChar(10)
+  liveApproved     Boolean   @default(false) @map("live_approved")
+  liveApprovedBy   BigInt?   @map("live_approved_by")
+  liveApprovedAt   DateTime? @map("live_approved_at") @db.Timestamp(6)
+  active           Boolean   @default(true)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamp(6)
+  updatedAt        DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamp(6)
+
+  apiKeys   ApiKey[]
+  webhooks  AppWebhook[]
+
+  @@index([ownerUserId])
+  @@map("developer_apps")
+}
+
+model ApiKey {
+  id              BigInt    @id @default(autoincrement())
+  appId           BigInt    @map("app_id")
+  app             DeveloperApp @relation(fields: [appId], references: [id], onDelete: Cascade)
+  mode            String    @db.VarChar(10)
+  publicKey       String    @unique @map("public_key") @db.VarChar(80)
+  secretKeyHash   String    @map("secret_key_hash") @db.VarChar(100)
+  secretKeyPrefix String    @map("secret_key_prefix") @db.VarChar(20)
+  status          String    @default("ACTIVE") @db.VarChar(15)
+  lastUsedAt      DateTime? @map("last_used_at") @db.Timestamp(6)
+  requestCount    BigInt    @default(0) @map("request_count")
+  revokedAt       DateTime? @map("revoked_at") @db.Timestamp(6)
+  revokedBy       BigInt?   @map("revoked_by")
+  revokeReason    String?   @map("revoke_reason") @db.VarChar(300)
+  expiresAt      DateTime? @map("expires_at") @db.Timestamp(6)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamp(6)
+
+  @@index([appId, mode])
+  @@map("api_keys")
+}
+
+model AppWebhook {
+  id                  BigInt   @id @default(autoincrement())
+  appId               BigInt   @map("app_id")
+  app                 DeveloperApp @relation(fields: [appId], references: [id], onDelete: Cascade)
+  mode                String   @db.VarChar(10)
+  url                 String   @db.VarChar(500)
+  signingSecret       String   @map("signing_secret") @db.VarChar(100)
+  subscribedEvents    String?  @map("subscribed_events") @db.VarChar(1000)
+  active              Boolean  @default(true)
+  successCount        BigInt   @default(0) @map("success_count")
+  failureCount        BigInt   @default(0) @map("failure_count")
+  lastDeliveryAt      DateTime? @map("last_delivery_at") @db.Timestamp(6)
+  lastDeliveryStatus  String?  @map("last_delivery_status") @db.VarChar(20)
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamp(6)
+  updatedAt           DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamp(6)
+
+  logs                WebhookDeliveryLog[]
+
+  @@index([appId, mode])
+  @@map("app_webhooks")
+}
+
+model WebhookDeliveryLog {
+  id              BigInt   @id @default(autoincrement())
+  webhookId       BigInt   @map("webhook_id")
+  webhook         AppWebhook @relation(fields: [webhookId], references: [id])
+  appId           BigInt   @map("app_id")
+  eventId         String   @map("event_id") @db.VarChar(50)
+  eventType       String   @map("event_type") @db.VarChar(40)
+  targetUrl       String   @map("target_url") @db.VarChar(500)
+  payload         String?
+  status          String   @db.VarChar(15)
+  httpStatusCode  Int?     @map("http_status_code")
+  responseBody    String?  @map("response_body")
+  errorMessage    String?  @map("error_message") @db.VarChar(500)
+  attemptNumber   Int      @default(1) @map("attempt_number")
+  durationMs      BigInt?  @map("duration_ms")
+  nextRetryAt     DateTime? @map("next_retry_at") @db.Timestamp(6)
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamp(6)
+
+  @@index([webhookId])
+  @@index([status])
+  @@map("webhook_delivery_logs")
+}
+
+// -------------------------------------------------------------
+// TRANSACTIONS / HISTORY
+// -------------------------------------------------------------
+
+model Transaction {
+  id                          BigInt    @id @default(autoincrement())
+  transactionId               String    @unique @map("transaction_id") @db.VarChar(50)
+  reference                   String?   @db.VarChar(100)
+  idempotencyKey              String?   @unique @map("idempotency_key") @db.VarChar(100)
+  userId                      BigInt    @map("user_id")
+  walletId                    BigInt?   @map("wallet_id")
+  accountHolder               String?   @map("account_holder") @db.VarChar(200)
+  counterpartyUserId          BigInt?   @map("counterparty_user_id")
+  counterpartyWalletId        BigInt?   @map("counterparty_wallet_id")
+  counterpartyAccountHolder   String?   @map("counterparty_account_holder") @db.VarChar(200)
+  transactionType             String    @map("transaction_type") @db.VarChar(50)
+  debitCredit                 String    @map("debit_credit") @db.VarChar(10)
+  channel                     String?   @db.VarChar(50)
+  grossAmount                Decimal   @map("gross_amount") @db.Decimal(20, 8)
+  feeAmount                  Decimal?  @default(0) @map("fee_amount") @db.Decimal(20, 8)
+  taxAmount                  Decimal?  @default(0) @map("tax_amount") @db.Decimal(20, 8)
+  netAmount                  Decimal?  @map("net_amount") @db.Decimal(20, 8)
+  previousBalance             Decimal?  @map("previous_balance") @db.Decimal(20, 8)
+  availableBalance            Decimal?  @map("available_balance") @db.Decimal(20, 8)
+  runningBalance              Decimal?  @map("running_balance") @db.Decimal(20, 8)
+  currency                    String    @db.VarChar(10)
+  currencySymbol              String?   @map("currency_symbol") @db.VarChar(10)
+  exchangeRate                Decimal?  @default(1) @map("exchange_rate") @db.Decimal(20, 8)
+  currentStatus               String    @map("current_status") @db.VarChar(20)
+  statusTimeline              String?   @map("status_timeline")
+  description                 String?   @db.VarChar(500)
+  failureReason               String?   @map("failure_reason") @db.VarChar(500)
+  ipAddress                   String?   @map("ip_address") @db.VarChar(50)
+  deviceId                    String?   @map("device_id") @db.VarChar(100)
+  userAgent                   String?   @map("user_agent") @db.VarChar(500)
+  publishAccess               Boolean   @default(true) @map("publish_access")
+  adminNote                   String?   @map("admin_note") @db.VarChar(1000)
+  completedAt                 DateTime? @map("completed_at") @db.Timestamp(6)
+  createdAt                   DateTime  @default(now()) @map("created_at") @db.Timestamp(6)
+  updatedAt                   DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamp(6)
+  version                     BigInt?
+
+  statuses                    TxnStatusHistory[]
+  auditLogs                   TransactionAuditLog[]
+
+  @@index([userId])
+  @@index([walletId])
+  @@index([reference])
+  @@index([currentStatus])
+  @@index([transactionType])
+  @@index([createdAt])
+  @@map("transactions")
+}
+
+model TransactionHistory {
+  id                        BigInt   @id @default(autoincrement())
+  transactionId             String   @map("transaction_id")
+  userId                    BigInt   @map("user_id")
+  walletId                  BigInt?  @map("wallet_id")
+  accountHolder             String?
+  reference                 String?
+  gatewayReference          String?  @map("gateway_reference")
+  sessionId                 String?  @map("session_id")
+  transactionType           String   @map("transaction_type")
+  debitCredit               String   @map("debit_credit")
+  channel                   String?
+  status                    String
+  description               String?  @db.VarChar(500)
+  message                   String?  @db.VarChar(1000)
+  grossAmount               Decimal  @map("gross_amount") @db.Decimal(20, 8)
+  feeAmount                 Decimal? @default(0) @map("fee_amount") @db.Decimal(20, 8)
+  taxAmount                 Decimal? @default(0) @map("tax_amount") @db.Decimal(20, 8)
+  netAmount                 Decimal? @map("net_amount") @db.Decimal(20, 8)
+  previousBalance           Decimal? @map("previous_balance") @db.Decimal(20, 8)
+  availableBalance          Decimal? @map("available_balance") @db.Decimal(20, 8)
+  runningBalance            Decimal? @map("running_balance") @db.Decimal(20, 8)
+  currencyType              String   @map("currency_type") @db.VarChar(10)
+  currencySymbol            String?  @map("currency_symbol") @db.VarChar(10)
+  originalCurrency          String?  @map("original_currency") @db.VarChar(10)
+  exchangeRate              Decimal? @default(1) @map("exchange_rate") @db.Decimal(20, 8)
+  counterpartyWalletId      BigInt?  @map("counterparty_wallet_id")
+  counterpartyUserId        BigInt?  @map("counterparty_user_id")
+  counterpartyAccountHolder String?  @map("counterparty_account_holder")
+  bankCode                  String?  @map("bank_code")
+  bankAccountNumber         String?  @map("bank_account_number")
+  routingNumber             String?  @map("routing_number")
+  externalReference         String?  @map("external_reference")
+  ipAddress                 String?  @map("ip_address")
+  deviceId                  String?  @map("device_id")
+  userAgent                 String?  @map("user_agent") @db.VarChar(500)
+  geoLocation               String?  @map("geo_location")
+  riskScore                 Decimal? @default(0) @map("risk_score") @db.Decimal(5, 2)
+  amlFlag                   Boolean? @default(false) @map("aml_flag")
+  sanctionScreeningResult   String?  @map("sanction_screening_result")
+  complianceNote            String?  @map("compliance_note") @db.VarChar(1000)
+  reviewedBy                String?  @map("reviewed_by")
+  parentHistoryId           BigInt?  @map("parent_history_id")
+  reversalReason            String?  @map("reversal_reason")
+  disputeStatus             String?  @map("dispute_status")
+  disputeReference          String?  @map("dispute_reference")
+  retryCount                Int?     @default(0) @map("retry_count")
+  failureReason             String?  @map("failure_reason")
+  processedAt               String?  @map("processed_at")
+  initiatedBy               String?  @map("initiated_by")
+  approvedBy                String?  @map("approved_by")
+  approvalTimestamp         String?  @map("approval_timestamp")
+  adminNote                 String?  @map("admin_note") @db.VarChar(1000)
+  manualAdjustmentFlag      Boolean? @default(false) @map("manual_adjustment_flag")
+  category                  String?
+  tags                      String?
+  completedAt               DateTime? @map("completed_at") @db.Timestamp(6)
+  idempotencyKey            String?  @unique @map("idempotency_key")
+  createdAt                 DateTime @default(now()) @map("created_at") @db.Timestamp(6)
+
+  @@index([userId])
+  @@index([transactionId])
+  @@index([status])
+  @@map("transaction_history")
+}
+
+model TransactionAuditLog {
+  id              BigInt   @id @default(autoincrement())
+  transactionId   String   @map("transaction_id") @db.VarChar(50)
+  transaction     Transaction @relation(fields: [transactionId], references: [transactionId])
+  action          String   @db.VarChar(50)
+  performedBy     String   @map("performed_by") @db.VarChar(100)
+  previousStatus  String?  @map("previous_status") @db.VarChar(20)
+  newStatus       String?  @map("new_status") @db.VarChar(20)
+  ipAddress       String?  @map("ip_address") @db.VarChar(50)
+  deviceId        String?  @map("device_id") @db.VarChar(100)
+  reason          String?  @db.VarChar(500)
+  metadata        String?  @map("metadata") @db.VarChar(2000)
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamp(6)
+
+  @@index([transactionId])
+  @@map("transaction_audit_log")
+}
+
+model TxnStatusHistory {
+  id            BigInt   @id @default(autoincrement())
+  transactionId String   @map("transaction_id") @db.VarChar(50)
+  transaction   Transaction @relation(fields: [transactionId], references: [transactionId])
+  status        String   @db.VarChar(30)
+  visitedAt     DateTime @map("visited_at") @db.Timestamptz(6)
+  actor         String?  @db.VarChar(100)
+  message       String?  @db.VarChar(500)
+  sortOrder     Int      @default(0) @map("sort_order")
+
+  @@index([transactionId])
+  @@map("txn_status_history")
+}
+
+model TxnStateEntry {
+  id            BigInt    @id @default(autoincrement())
+  transactionId String    @map("transaction_id") @db.VarChar(50)
+  stateName     String    @map("state_name") @db.VarChar(30)
+  visitedAt     DateTime? @map("visited_at") @db.Timestamptz(6)
+  actor         String?   @db.VarChar(100)
+  message       String?   @db.VarChar(500)
+  nextState     String?   @map("next_state") @db.VarChar(30)
+  onFailure     Boolean   @default(false) @map("on_failure")
+  failureState  String?   @map("failure_state") @db.VarChar(30)
+  sortOrder     Int       @default(0) @map("sort_order")
+
+  @@map("txn_state_entries")
+}
+
+model TxnAllowedTransition {
+  id            BigInt @id @default(autoincrement())
+  transactionId String @map("transaction_id") @db.VarChar(50)
+  fromState     String @map("from_state") @db.VarChar(30)
+  toState       String @map("to_state") @db.VarChar(30)
+  sortOrder     Int    @default(0) @map("sort_order")
+
+  @@map("txn_allowed_transitions")
+}
+
+// -------------------------------------------------------------
+// MAINTENANCE
+// -------------------------------------------------------------
+
+model MaintenanceFeeConfig {
+  id                BigInt   @id @default(autoincrement())
+  currencyCode      String   @map("currency_code") @db.VarChar(3)
+  feeType           String   @map("fee_type") @db.VarChar(20)
+  feeAmount         Decimal? @map("fee_amount") @db.Decimal(19, 4)
+  feePercentage     Decimal? @map("fee_percentage") @db.Decimal(5, 2)
+  minimumFee        Decimal? @map("minimum_fee") @db.Decimal(19, 4)
+  maximumFee        Decimal? @map("maximum_fee") @db.Decimal(19, 4)
+  isActive          Boolean  @default(true) @map("is_active")
+  createdByAdminId  BigInt?  @map("created_by_admin_id")
+  updatedByAdminId BigInt?  @map("updated_by_admin_id")
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamp(6)
+  updatedAt         DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamp(6)
+  version           BigInt?
+
+  @@index([currencyCode, isActive])
+  @@map("maintenance_fee_config")
+}
+
+model MaintenanceFeeTransaction {
+  id                   BigInt    @id @default(autoincrement())
+  userId               BigInt    @map("user_id")
+  currencyCode         String     @map("currency_code") @db.VarChar(3)
+  monthYear            DateTime  @map("month_year") @db.Date
+  feeAmount            Decimal   @map("fee_amount") @db.Decimal(19, 4)
+  feeType              String    @map("fee_type") @db.VarChar(20)
+  status               String    @default("PENDING")
+  deductedAmount        Decimal?  @default(0) @map("deducted_amount") @db.Decimal(19, 4)
+  walletBalanceBefore  Decimal?  @map("wallet_balance_before") @db.Decimal(19, 4)
+  walletBalanceAfter   Decimal?  @map("wallet_balance_after") @db.Decimal(19, 4)
+  debtAmount           Decimal?  @default(0) @map("debt_amount") @db.Decimal(19, 4)
+  repaid               Boolean   @default(false)
+  repaidAt             DateTime? @map("repaid_at") @db.Timestamp(6)
+  referenceId          String    @unique @map("reference_id") @db.VarChar(50)
+  adminNotes            String?   @map("admin_notes") @db.VarChar(500)
+  batchId              String?   @map("batch_id")
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamp(6)
+  updatedAt            DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamp(6)
+  version              BigInt?
+
+  @@index([userId, currencyCode, monthYear])
+  @@map("maintenance_fee_transactions")
+}
+
+model MaintenanceFeeAuditLog {
+  id           BigInt   @id @default(autoincrement())
+  batchId      String   @map("batch_id")
+  userId       BigInt?  @map("user_id")
+  action       String   @db.VarChar(50)
+  details      String?
+  status       String?  @db.VarChar(20)
+  errorMessage String?  @map("error_message") @db.VarChar(1000)
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamp(6)
+
+  @@index([batchId])
+  @@map("maintenance_fee_audit_log")
+}
+
+model UserDebt {
+  id                BigInt    @id @default(autoincrement())
+  userId            BigInt    @map("user_id")
+  currencyCode      String    @map("currency_code") @db.VarChar(3)
+  totalDebt         Decimal   @default(0) @map("total_debt") @db.Decimal(19, 4)
+  totalRepaid       Decimal   @default(0) @map("total_repaid") @db.Decimal(19, 4)
+  status            String    @default("ACTIVE")
+  lastActivityDate  DateTime? @map("last_activity_date") @db.Timestamp(6)
+  settledAt         DateTime? @map("settled_at") @db.Timestamp(6)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamp(6)
+  updatedAt         DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamp(6)
+  version           BigInt?
+
+  @@unique([userId, currencyCode])
+  @@map("user_debts")
+}
+
+model UserMonthlyActivity {
+  id              BigInt   @id @default(autoincrement())
+  userId          BigInt   @map("user_id")
+  currencyCode    String   @map("currency_code") @db.VarChar(3)
+  monthYear       DateTime @map("month_year") @db.Date
+  transactionCount Int     @default(0) @map("transaction_count")
+  totalVolume     Decimal  @default(0) @map("total_volume") @db.Decimal(19, 4)
+  hasActivity     Boolean  @default(false) @map("has_activity")
+  processed       Boolean  @default(false)
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamp(6)
+  updatedAt       DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamp(6)
+
+  @@unique([userId, currencyCode, monthYear])
+  @@map("user_monthly_activity")
+}
+
+// -------------------------------------------------------------
+// INVESTMENT
+// -------------------------------------------------------------
+
+model Investment {
+  id             BigInt    @id @default(autoincrement())
+  userId         BigInt    @map("user_id")
+  walletId       BigInt    @map("wallet_id")
+  currencyCode   String    @default("NGN") @map("currency_code") @db.VarChar(10)
+  principal      Decimal   @db.Decimal(18, 4)
+  returnRate     Decimal?  @map("return_rate") @db.Decimal(5, 2)
+  expectedProfit Decimal?  @map("expected_profit") @db.Decimal(18, 4)
+  totalPayout    Decimal?  @map("total_payout") @db.Decimal(18, 4)
+  duration       String   @db.VarChar(20)
+  durationDays   Int?      @map("duration_days")
+  startDate      DateTime  @default(now()) @map("start_date") @db.Timestamp(6)
+  maturityDate   DateTime  @map("maturity_date") @db.Timestamp(6)
+  status         String   @default("ACTIVE")
+  paidOutAt      DateTime? @map("paid_out_at") @db.Timestamp(6)
+  referenceId    String?  @map("reference_id") @db.VarChar(50)
+  createdOn      DateTime  @default(now()) @map("created_on") @db.Timestamp(6)
+  updatedOn      DateTime  @default(now()) @updatedAt @map("updated_on") @db.Timestamp(6)
+
+  @@map("investments")
+}
+
+// -------------------------------------------------------------
+// LIQUIDITY
+// -------------------------------------------------------------
+
+model LiquidityConfig {
+  id                 BigInt   @id
+  gateway            String   @db.VarChar(30)
+  alertThreshold     Decimal  @map("alert_threshold") @db.Decimal(20, 2)
+  blockThreshold     Decimal  @map("block_threshold") @db.Decimal(20, 2)
+  currency           String   @db.VarChar(10)
+  alertEmails        String?  @map("alert_emails") @db.VarChar(500)
+  lastKnownBalance   Decimal? @map("last_known_balance") @db.Decimal(20, 2)
+  lastSyncAt         DateTime? @map("last_sync_at") @db.Timestamp(6)
+  alertsEnabled      Boolean  @default(true) @map("alerts_enabled")
+  updatedAt          DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamp(6)
+
+  @@map("liquidity_config")
+}
+
+model PlatformLedger {
+  id            BigInt   @id @default(autoincrement())
+  gateway       String   @db.VarChar(30)
+  entryType     String   @map("entry_type") @db.VarChar(30)
+  amount        Decimal  @db.Decimal(20, 2)
+  balanceAfter  Decimal? @map("balance_after") @db.Decimal(20, 2)
+  currency      String   @db.VarChar(10)
+  reference     String?  @unique @db.VarChar(100)
+  relatedUserId BigInt?  @map("related_user_id")
+  description   String?  @db.VarChar(500)
+  recordedBy    String?  @map("recorded_by") @db.VarChar(100)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamp(6)
+
+  @@map("platform_ledger")
+}
+
+// -------------------------------------------------------------
+// VIRTUAL CARDS
+// -------------------------------------------------------------
+
+model VirtualCard {
+  id                    BigInt    @id @default(autoincrement())
+  cardId                String    @unique @map("card_id")
+  userId                BigInt    @map("user_id")
+  cardNumber            String    @unique @map("card_number") @db.VarChar(16)
+  cardHolderName        String    @map("card_holder_name")
+  expirationMonth       String    @map("expiration_month") @db.VarChar(2)
+  expirationYear        String    @map("expiration_year") @db.VarChar(4)
+  cvv                   String    @db.VarChar(3)
+  status                String    @default("ACTIVE") @db.VarChar(20)
+  cardType              String?   @map("card_type") @db.VarChar(20)
+  cardPlan              String?   @map("card_plan") @db.VarChar(20)
+  currency              String    @db.VarChar(3)
+  balance               Decimal?  @db.Decimal(19, 2)
+  spendingLimit         Decimal?  @map("spending_limit") @db.Decimal(19, 2)
+  limitPeriod           String?   @map("limit_period") @db.VarChar(20)
+  limitResetDate        DateTime? @map("limit_reset_date") @db.Date
+  currentPeriodSpent    Decimal?  @map("current_period_spent") @db.Decimal(19, 2)
+  merchantName          String?   @map("merchant_name")
+  merchantId            String?   @map("merchant_id")
+  merchantCategoryCode  String?   @map("merchant_category_code") @db.VarChar(4)
+  merchantCountry       String?   @map("merchant_country") @db.VarChar(10)
+  merchantCity          String?   @map("merchant_city")
+  authorizationCode     String?   @map("authorization_code")
+  allowInternational   Boolean?  @map("allow_international")
+  allowOnline           Boolean?  @map("allow_online")
+  allowAtm              Boolean?  @map("allow_atm")
+  allowContactless      Boolean?  @map("allow_contactless")
+  bin                   String?   @db.VarChar(6)
+  firstFour             String?   @map("first_four") @db.VarChar(4)
+  lastFour               String?   @map("last_four") @db.VarChar(4)
+  maskedCardNumber      String?   @map("masked_card_number") @db.VarChar(19)
+  hashedCardNumber      String?   @map("hashed_card_number")
+  providerCardId        String?   @map("provider_card_id")
+  expiresAt             DateTime? @map("expires_at") @db.Timestamp(6)
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamp(6)
+  updatedAt             DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamp(6)
+  activatedAt           DateTime? @map("activated_at") @db.Timestamp(6)
+  frozenAt              DateTime? @map("frozen_at") @db.Timestamp(6)
+  cancelledAt           DateTime? @map("cancelled_at") @db.Timestamp(6)
+  lastUsedAt            DateTime? @map("last_used_at") @db.Timestamp(6)
+  deletedAt             DateTime? @map("deleted_at") @db.Timestamp(6)
+  version               BigInt?
+
+  controls              CardControl?
+  limits                CardLimit?
+  auditLogs             CardAuditLog[]
+
+  @@map("virtual_cards")
+}
+
+model CardControl {
+  id                   BigInt  @id @default(autoincrement())
+  cardId               String  @unique @map("card_id") @db.VarChar(255)
+  card                 VirtualCard @relation(fields: [cardId], references: [cardId])
+  allowInternational   Boolean? @map("allow_international")
+  allowOnline          Boolean? @map("allow_online")
+  allowAtm             Boolean? @map("allow_atm")
+  allowContactless     Boolean? @map("allow_contactless")
+  allowChip            Boolean? @map("allow_chip")
+  allowSwipe           Boolean? @map("allow_swipe")
+  validFromTime        DateTime? @map("valid_from_time") @db.Time(6)
+  validToTime          DateTime? @map("valid_to_time") @db.Time(6)
+  updatedAt            DateTime? @map("updated_at") @db.Timestamp(6)
+
+  @@map("card_controls")
+}
+
+model CardLimit {
+  id                            BigInt   @id @default(autoincrement())
+  cardId                        String   @unique @map("card_id") @db.VarChar(255)
+  card                          VirtualCard @relation(fields: [cardId], references: [cardId])
+  maxTransactionAmount          Decimal? @map("max_transaction_amount") @db.Decimal(19, 2)
+  minTransactionAmount          Decimal? @map("min_transaction_amount") @db.Decimal(19, 2)
+  dailyLimit                    Decimal? @map("daily_limit") @db.Decimal(19, 2)
+  dailySpent                    Decimal? @map("daily_spent") @db.Decimal(19, 2)
+  dailyResetAt                  DateTime? @map("daily_reset_at") @db.Timestamp(6)
+  weeklyLimit                   Decimal? @map("weekly_limit") @db.Decimal(19, 2)
+  weeklySpent                   Decimal? @map("weekly_spent") @db.Decimal(19, 2)
+  weeklyResetAt                 DateTime? @map("weekly_reset_at") @db.Timestamp(6)
+  monthlyLimit                  Decimal? @map("monthly_limit") @db.Decimal(19, 2)
+  monthlySpent                  Decimal? @map("monthly_spent") @db.Decimal(19, 2)
+  monthlyResetAt                DateTime? @map("monthly_reset_at") @db.Timestamp(6)
+  dailyTransactionCountLimit    Int?     @map("daily_transaction_count_limit")
+  dailyTransactionCount         Int?     @map("daily_transaction_count")
+  updatedAt                     DateTime? @map("updated_at") @db.Timestamp(6)
+  version                       BigInt?
+
+  @@map("card_limits")
+}
+
+model CardAllowedCountry {
+  id          BigInt  @id @default(autoincrement())
+  controlId   BigInt  @map("control_id")
+  countryCode String? @map("country_code") @db.VarChar(10)
+
+  @@map("card_allowed_countries")
+}
+
+model CardBlockedCountry {
+  id          BigInt  @id @default(autoincrement())
+  controlId   BigInt  @map("control_id")
+  countryCode String? @map("country_code") @db.VarChar(10)
+
+  @@map("card_blocked_countries")
+}
+
+model CardAllowedMerchantCategory {
+  id        BigInt @id @default(autoincrement())
+  controlId BigInt @map("control_id")
+  mcc       String? @db.VarChar(10)
+
+  @@map("card_allowed_merchant_categories")
+}
+
+model CardBlockedMerchantCategory {
+  id        BigInt @id @default(autoincrement())
+  controlId BigInt @map("control_id")
+  mcc       String? @db.VarChar(10)
+
+  @@map("card_blocked_merchant_categories")
+}
+
+model CardBlockedMerchant {
+  id         BigInt  @id @default(autoincrement())
+  controlId  BigInt  @map("control_id")
+  merchantId String? @map("merchant_id")
+
+  @@map("card_blocked_merchants")
+}
+
+model CardFeeConfig {
+  id           BigInt   @id @default(autoincrement())
+  currencyCode String   @map("currency_code") @db.VarChar(10)
+  cardType     String   @map("card_type") @db.VarChar(10)
+  feeAmount    Decimal  @map("fee_amount") @db.Decimal(20, 4)
+  description  String?
+  active       Boolean  @default(true)
+  updatedBy    BigInt?  @map("updated_by")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamp(6)
+  updatedAt    DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamp(6)
+  version      BigInt?
+
+  @@unique([currencyCode, cardType])
+  @@map("card_fee_config")
+}
+
+model CardAuditLog {
+  id        BigInt   @id @default(autoincrement())
+  cardId    String   @map("card_id") @db.VarChar(255)
+  card      VirtualCard? @relation(fields: [cardId], references: [cardId])
+  userId    String   @map("user_id") @db.VarChar(255)
+  action    String   @db.VarChar(50)
+  oldValue  String?  @map("old_value")
+  newValue  String?  @map("new_value")
+  changedBy String?  @map("changed_by")
+  ipAddress String?  @map("ip_address")
+  userAgent String?  @map("user_agent") @db.VarChar(255)
+  reason    String?  @db.VarChar(255)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamp(6)
+
+  @@index([cardId])
+  @@map("card_audit_logs")
+}
+
+// -------------------------------------------------------------
+// SUPPORT
+// -------------------------------------------------------------
+
+model SupportTicket {
+  id                    BigInt    @id @default(autoincrement())
+  ticketReference       String    @unique @map("ticket_reference") @db.VarChar(30)
+  userId                BigInt    @map("user_id")
+  userEmail             String?   @map("user_email")
+  userUsername          String?   @map("user_username") @db.VarChar(100)
+  subject               String    @db.VarChar(200)
+  description           String
+  status                String    @db.VarChar(30)
+  priority              String    @db.VarChar(20)
+  category              String    @db.VarChar(40)
+  assignedTo            BigInt?   @map("assigned_to")
+  assignedToName        String?   @map("assigned_to_name") @db.VarChar(200)
+  relatedTransactionId  String?   @map("related_transaction_id") @db.VarChar(50)
+  internalNote          String?   @map("internal_note")
+  resolvedAt            DateTime? @map("resolved_at") @db.Timestamp(6)
+  closedAt              DateTime? @map("closed_at") @db.Timestamp(6)
+  firstResponseAt       DateTime? @map("first_response_at") @db.Timestamp(6)
+  escalatedAt           DateTime? @map("escalated_at") @db.Timestamp(6)
+  escalatedBy           BigInt?   @map("escalated_by")
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamp(6)
+  updatedAt             DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamp(6)
+  version               BigInt?
+
+  replies               TicketReply[]
+
+  @@index([userId])
+  @@index([status])
+  @@index([assignedTo])
+  @@map("support_tickets")
+}
+
+model TicketReply {
+  id            BigInt  @id @default(autoincrement())
+  ticketId      BigInt  @map("ticket_id")
+  ticket        SupportTicket @relation(fields: [ticketId], references: [id])
+  authorId      BigInt  @map("author_id")
+  authorName    String? @map("author_name") @db.VarChar(200)
+  isStaffReply  Boolean @default(false) @map("is_staff_reply")
+  isInternal    Boolean @default(false) @map("is_internal")
+  message       String
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamp(6)
+
+  @@index([ticketId])
+  @@map("ticket_replies")
+}
+
+model SupportFaq {
+  id         BigInt   @id @default(autoincrement())
+  category   String   @db.VarChar(80)
+  sortOrder  Int      @default(0) @map("sort_order")
+  question   String
+  answer     String
+  authorName String   @default("ePay Support Team") @map("author_name") @db.VarChar(100)
+  active     Boolean  @default(true)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamp(6)
+
+  @@index([category])
+  @@map("support_faqs")
+}
+
+model SupportArticle {
+  id        BigInt   @id @default(autoincrement())
+  slug      String   @unique @db.VarChar(120)
+  title     String   @db.VarChar(200)
+  content   String
+  summary   String?  @db.VarChar(250)
+  category  String   @db.VarChar(60)
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamp(6)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamp(6)
+
+  @@index([category])
+  @@map("support_articles")
+}
+
+model ChatMessage {
+  id        BigInt   @id @default(autoincrement())
+  sessionId String   @map("session_id") @db.VarChar(64)
+  userId    BigInt?  @map("user_id")
+  role      String   @db.VarChar(20)
+  content   String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamp(6)
+
+  @@index([sessionId])
+  @@map("chat_messages")
+}
