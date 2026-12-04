@@ -8,7 +8,7 @@
       "maxDuration": 60
     }
   },
-  "rewrites": [{ "source": "/((?!api/cron).*)", "destination": "/api" }],
+  "rewrites": [{ "source": "/(.*)", "destination": "/api/index" }],
   "crons": [
     {
       "path": "/api/cron/liquidity-sync",

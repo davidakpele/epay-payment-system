@@ -1,3 +1,6 @@
+### Java backend — never push to node-backend branch
+/epay/
+
 ###cred
 /main/src/main/resources/test-project-368210-b1efc27ed444.json
 /main/src/main/resources/application-local.yml
