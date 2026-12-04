@@ -1,0 +1,12 @@
+# Trivy scan configuration
+scan:
+  scanners:
+    - vuln
+    - secret
+
+vulnerability:
+  ignore-unfixed: true
+  skip-java-db-update: true
+
+db:
+  skip-update: false

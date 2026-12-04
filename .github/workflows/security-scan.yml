@@ -1,0 +1,248 @@
+name: Security Scan
+# 
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+  schedule:
+    - cron: "0 8 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: write 
+  actions: read
+
+env:
+  NODE_VERSION: "24.11.1"
+
+jobs:
+  owasp-dependency-check:
+    name: OWASP Dependency Check (Backend)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: "21"
+          distribution: "temurin"
+          cache: maven
+
+      - name: Make Maven wrapper executable
+        working-directory: epay
+        run: chmod +x mvnw
+
+      - name: Run OWASP Dependency-Check via Maven plugin
+        working-directory: epay
+        run: |
+          ./mvnw -B --no-transfer-progress \
+            org.owasp:dependency-check-maven:check \
+            -DfailBuildOnCVSS=7 \
+            -DretireJsAnalyzerEnabled=true \
+            -Dformat=ALL \
+            -DnvdApiKey=${{ secrets.NVD_API_KEY }} \
+            -DsuppressionFile=dependency-check-suppressions.xml || true
+
+      - name: Upload OWASP report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: owasp-dependency-check-report
+          path: epay/**/target/dependency-check-report*
+          retention-days: 30
+
+  npm-audit:
+    name: npm Audit (Frontend)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install dependencies
+        working-directory: frontend
+        run: npm install
+
+      - name: Run npm audit
+        working-directory: frontend
+        run: |
+          npm audit --audit-level=critical || true
+          echo "--- Full audit report (informational) ---"
+          npm audit --json > npm-audit-report.json || true
+          npm audit || true
+
+      - name: Upload npm audit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: npm-audit-report
+          path: frontend/npm-audit-report.json
+          retention-days: 30
+  codeql:
+    name: CodeQL Analysis
+    runs-on: ubuntu-latest
+    if: >
+      github.event_name == 'push' ||
+      github.event_name == 'schedule' ||
+      github.event_name == 'workflow_dispatch'
+
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [java, javascript]
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21 (required for Java CodeQL)
+        if: matrix.language == 'java'
+        uses: actions/setup-java@v4
+        with:
+          java-version: "21"
+          distribution: "temurin"
+          cache: maven
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v3
+        with:
+          languages: ${{ matrix.language }}
+          queries: security-extended
+
+      - name: Make Maven wrapper executable
+        if: matrix.language == 'java'
+        working-directory: epay
+        run: chmod +x mvnw
+
+      - name: Build Java sources for CodeQL
+        if: matrix.language == 'java'
+        working-directory: epay
+        run: ./mvnw -B clean compile -DskipTests --no-transfer-progress
+
+      - name: Autobuild (JavaScript/TypeScript)
+        if: matrix.language == 'javascript'
+        uses: github/codeql-action/autobuild@v3
+
+      - name: Perform CodeQL analysis
+        uses: github/codeql-action/analyze@v3
+        continue-on-error: true
+        with:
+          category: "/language:${{ matrix.language }}"
+          upload: false
+
+  trivy-image-scan:
+    name: Trivy Image Scan
+    runs-on: ubuntu-latest
+    if: >
+      github.event_name == 'push' ||
+      github.event_name == 'schedule' ||
+      github.event_name == 'workflow_dispatch'
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image_suffix: epay-server
+            context: ./epay
+            dockerfile: ./epay/Dockerfile
+            needs_maven: true
+          - image_suffix: epay-frontend
+            context: ./frontend
+            dockerfile: ./frontend/Dockerfile
+            needs_maven: false
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        
+      - name: Set up JDK 21 (backend image only)
+        if: matrix.needs_maven
+        uses: actions/setup-java@v4
+        with:
+          java-version: "21"
+          distribution: "temurin"
+          cache: maven
+
+      - name: Build backend JAR (backend image only)
+        if: matrix.needs_maven
+        working-directory: epay
+        run: |
+          chmod +x mvnw
+          ./mvnw -B clean package -DskipTests --no-transfer-progress
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build image locally for scanning
+        id: docker-build
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.dockerfile }}
+          push: false
+          load: true
+          tags: scan-target/${{ matrix.image_suffix }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Install Trivy
+        run: |
+          # Use apt-get — Trivy maintains an official Debian/Ubuntu repository.
+          # This is more reliable than downloading from GitHub releases directly.
+          sudo apt-get install -y wget apt-transport-https gnupg
+          wget -qO - https://aquasecurity.github.io/trivy-repo/deb/public.key \
+            | gpg --dearmor \
+            | sudo tee /usr/share/keyrings/trivy.gpg > /dev/null
+          echo "deb [signed-by=/usr/share/keyrings/trivy.gpg] https://aquasecurity.github.io/trivy-repo/deb generic main" \
+            | sudo tee /etc/apt/sources.list.d/trivy.list
+          sudo apt-get update -qq
+          sudo apt-get install -y trivy
+          trivy --version
+
+      - name: Trivy scan — table (visibility)
+        run: |
+          trivy image \
+            --exit-code 0 \
+            --severity CRITICAL,HIGH \
+            --ignore-unfixed \
+            --ignorefile .trivyignore \
+            --skip-java-db-update \
+            --format table \
+            scan-target/${{ matrix.image_suffix }}:latest || true
+
+      - name: Trivy scan — SARIF output
+        id: trivy-scan
+        run: |
+          trivy image \
+            --exit-code 0 \
+            --severity CRITICAL,HIGH \
+            --ignore-unfixed \
+            --ignorefile .trivyignore \
+            --skip-java-db-update \
+            --format sarif \
+            --output trivy-${{ matrix.image_suffix }}.sarif \
+            scan-target/${{ matrix.image_suffix }}:latest || true
+
+      - name: Upload Trivy SARIF as artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trivy-sarif-${{ matrix.image_suffix }}
+          path: trivy-${{ matrix.image_suffix }}.sarif
+          retention-days: 30
+          # To surface findings in the GitHub Security tab, enable Code Scanning
+          # under Settings → Security → Code scanning, then replace this step with:
+          # uses: github/codeql-action/upload-sarif@v3
+          # with:
+          #   sarif_file: trivy-${{ matrix.image_suffix }}.sarif
+          #   category: trivy-${{ matrix.image_suffix }}
