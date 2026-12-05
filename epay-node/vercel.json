@@ -12,11 +12,11 @@
   "crons": [
     {
       "path": "/api/cron/liquidity-sync",
-      "schedule": "*/30 * * * *"
+      "schedule": "0 2 * * *"
     },
     {
       "path": "/api/cron/webhook-retry",
-      "schedule": "* * * * *"
+      "schedule": "0 3 * * *"
     },
     {
       "path": "/api/cron/maintenance-batch",
